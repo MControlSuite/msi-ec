@@ -1078,6 +1078,7 @@ static const char *ALLOWED_FW_G2_1[] __initconst = {
 	"1592EMS1.1", // Summit E16 Flip A12UCT / A12MT
 	"1594EMS1.1", // Prestige 16 Studio A13VE
 	"1596EMS1.1", // Summit E16 AI Studio A1VETG
+	"15B1EMS1.1", // Stealth 15M B12UE
 	"15H2IMS1.1", // Modern 15 B12HW
 	"15K1IMS1.1", // Cyborg 15 A12VF / A13VF(K)
 	"16S6EMS1.1", // Prestige 15 A11SCX
@@ -1535,7 +1536,6 @@ static const char *ALLOWED_FW_G2_10[] __initconst = {
 	"1572EMS1.1", // Creator Z16 A12U
 	"1587EMS1.1", // Katana 15 HX B14WEK / B14WGK
 	"158NIMS1.5", // Katana A15 AI B8V
-	"15B1EMS1.1", // Stealth 15M B12UE
 	"15F2EMS1.1", // Stealth 16 Studio A13VG
 	"15F3EMS1.1", // Stealth 16 AI Studio A1VHG
 	"15F4EMS1.1", // Stealth 16 AI Studio A1VFG
