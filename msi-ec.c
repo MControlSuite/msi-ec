@@ -2893,7 +2893,11 @@ static int __init msi_ec_init(void)
 	}
 
 	if (charge_control_supported)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+		acpi_battery_hook_register(&battery_hook);
+#else
 		battery_hook_register(&battery_hook);
+#endif
 
 	// register LED classdevs
 	if (conf.leds.micmute_led_address != MSI_EC_ADDR_UNSUPP)
@@ -2925,7 +2929,11 @@ static void __exit msi_ec_exit(void)
 			led_classdev_unregister(&msiacpi_led_kbdlight);
 
 		if (charge_control_supported)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+			acpi_battery_hook_unregister(&battery_hook);
+#else
 			battery_hook_unregister(&battery_hook);
+#endif
 	}
 
 	platform_device_unregister(msi_platform_device);
