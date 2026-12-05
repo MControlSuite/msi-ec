@@ -27,6 +27,7 @@
 
 #include <acpi/battery.h>
 #include <linux/acpi.h>
+#include <linux/mutex.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -60,7 +61,7 @@ static const char *BANNED_FW[] __initconst = {
 };
 
 
-/* **************** Gen 1 - WMI1 **************** */
+/* **************** Gen 1 **************** */
 
 static const char *ALLOWED_FW_G1_0[] __initconst = {
 	"14C1EMS1.0", // Prestige 14 A10SC
@@ -983,9 +984,9 @@ static struct msi_ec_conf CONF_G1_13 __initdata = {
 	},
 };
 
-/* ^^^^^^^^^^^^^^^^ Gen 1 - WMI1 ^^^^^^^^^^^^^^^^ */
+/* ^^^^^^^^^^^^^^^^ Gen 1 ^^^^^^^^^^^^^^^^ */
 
-/* **************** Gen 2 - WMI2 **************** */
+/* **************** Gen 2 **************** */
 
 static const char *ALLOWED_FW_G2_0[] __initconst = {
 	"14D2EMS1.1", // Modern 14 B11M
@@ -1534,7 +1535,6 @@ static const char *ALLOWED_FW_G2_10[] __initconst = {
 	"1563EMS1.1", // Stealth 15M A11UEK
 	"1571EMS1.1", // Creator Z16 A11UE
 	"1572EMS1.1", // Creator Z16 A12U
-	"1587EMS1.1", // Katana 15 HX B14WEK / B14WGK
 	"158NIMS1.5", // Katana A15 AI B8V
 	"15F2EMS1.1", // Stealth 16 Studio A13VG
 	"15F3EMS1.1", // Stealth 16 AI Studio A1VHG
@@ -1636,10 +1636,83 @@ static struct msi_ec_conf CONF_G2_10 __initdata = {
 	},
 };
 
-/* ^^^^^^^^^^^^^^^^ Gen 2 - WMI2 ^^^^^^^^^^^^^^^^ */
+
+static const char *ALLOWED_FW_G2_11[] __initconst = {
+	"1587EMS1.1", // Katana 15 HX B14WEK / B14WFK / B14WGK
+	NULL
+};
+
+static struct msi_ec_conf CONF_G2_11 __initdata = {
+	.allowed_fw = ALLOWED_FW_G2_11,
+	.charge_control_address = 0xd7,
+	.webcam = {
+		.address       = 0x2e,
+		.block_address = 0x2f,
+		.bit           = 1,
+	},
+	.fn_win_swap = {
+		.address = 0xe8,
+		.bit     = 4,
+		.invert  = true,
+	},
+	.cooler_boost = {
+		.address = 0x98,
+		.bit     = 7,
+	},
+	.shift_mode = {
+		.address = 0xd2,
+		.modes = {
+			{ SM_TURBO_NAME,   0xc4 },
+			{ SM_ECO_NAME,     0xc2 },
+			{ SM_COMFORT_NAME, 0xc1 },
+			MSI_EC_MODE_NULL
+		},
+	},
+	.super_battery = {
+		.address = 0xeb,
+		.mask    = 0x0f,
+	},
+	.fan_mode = {
+		.address = 0xd4,
+		.modes = {
+			{ FM_AUTO_NAME,     0x0d },
+			{ FM_SILENT_NAME,   0x1d },
+			{ FM_ADVANCED_NAME, 0x8d },
+			MSI_EC_MODE_NULL
+		},
+	},
+	.cpu = {
+		.rt_temp_address      = 0x68,
+		.rt_fan_speed_address = 0x71,
+	},
+	.gpu = {
+		.rt_temp_address      = 0x80,
+		.rt_fan_speed_address = 0x89,
+	},
+	.gpu_mux = {
+		.enabled = true,
+		.address = 0x2e,
+		.bit     = 6,
+	},
+	.leds = {
+		.micmute_led_address = 0x2c,
+		.mute_led_address    = 0x2d,
+		.bit                 = 1,
+	},
+	.kbd_bl = {
+		.bl_mode_address  = MSI_EC_ADDR_UNSUPP,
+		.bl_modes         = { 0x00, 0x08 },
+		.max_mode         = 1,
+		.bl_state_address = MSI_EC_ADDR_UNSUPP,
+		.state_base_value = 0x80,
+		.max_state        = 3,
+	},
+};
+
+/* ^^^^^^^^^^^^^^^^ Gen 2 ^^^^^^^^^^^^^^^^ */
 
 static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
-	/* **** Gen 1 - WMI1 **** */
+	/* **** Gen 1 **** */
 	&CONF_G1_0,
 	&CONF_G1_1,
 	&CONF_G1_2,
@@ -1654,7 +1727,7 @@ static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
 	&CONF_G1_11,
 	&CONF_G1_13,
 
-	/* **** Gen 2 - WMI2 **** */
+	/* **** Gen 2 **** */
 	&CONF_G2_0,
 	&CONF_G2_1,
 	&CONF_G2_2,
@@ -1663,6 +1736,7 @@ static struct msi_ec_conf *CONFIGURATIONS[] __initdata = {
 	&CONF_G2_5,
 	&CONF_G2_6,
 	&CONF_G2_10,
+	&CONF_G2_11,
 	NULL
 };
 
@@ -2473,12 +2547,54 @@ static struct device_attribute dev_attr_gpu_realtime_fan_speed = {
 	.show = gpu_realtime_fan_speed_show,
 };
 
+static ssize_t gpu_discrete_mode_show(struct device *device,
+				      struct device_attribute *attribute,
+				      char *buffer)
+{
+	int result;
+	bool enabled;
+
+	result = ec_check_bit(conf.gpu_mux.address, conf.gpu_mux.bit, &enabled);
+	if (result < 0)
+		return result;
+
+	return sysfs_emit(buffer, "%s\n", str_on_off(enabled));
+}
+
+static ssize_t gpu_discrete_mode_store(struct device *device,
+				       struct device_attribute *attribute,
+				       const char *buffer,
+				       size_t count)
+{
+	int result;
+	bool enabled;
+
+	result = kstrtobool(buffer, &enabled);
+	if (result < 0)
+		return result;
+
+	result = ec_set_bit(conf.gpu_mux.address, conf.gpu_mux.bit, enabled);
+	if (result < 0)
+		return result;
+
+	return count;
+}
+
+static struct device_attribute dev_attr_gpu_discrete_mode = {
+	.attr = {
+		.name = "discrete_mode",
+		.mode = 0644,
+	},
+	.show = gpu_discrete_mode_show,
+	.store = gpu_discrete_mode_store,
+};
+
 static struct attribute *msi_gpu_attrs[] = {
 	&dev_attr_gpu_realtime_temperature.attr,
 	&dev_attr_gpu_realtime_fan_speed.attr,
+	&dev_attr_gpu_discrete_mode.attr,
 	NULL
 };
-
 // ============================================================ //
 // Sysfs platform device attributes (debug)
 // ============================================================ //
@@ -2733,6 +2849,11 @@ static umode_t msi_ec_is_visible(struct kobject *kobj,
 	else if (attr == &dev_attr_gpu_realtime_fan_speed.attr)
 		address = conf.gpu.rt_fan_speed_address;
 
+	else if (attr == &dev_attr_gpu_discrete_mode.attr) {
+		if (!conf.gpu_mux.enabled)
+			return 0;
+		address = conf.gpu_mux.address;
+	}
 	/* default */
 	else
 		return attr->mode;
@@ -2762,6 +2883,7 @@ static const struct attribute_group msi_debug_group = {
 };
 
 /* the debug group is created separately if needed */
+
 static const struct attribute_group *msi_platform_groups[] = {
 	&msi_root_group,
 	&msi_cpu_group,
@@ -2868,6 +2990,7 @@ static int __init msi_ec_init(void)
 	int result;
 
 	result = load_configuration();
+
 	if (result < 0)
 		return result;
 
