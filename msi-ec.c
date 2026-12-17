@@ -16,6 +16,8 @@
  * This driver also registers available led class devices for
  * mute, micmute and keyboard_backlight leds
  *
+ * This driver also registers a hwmon device reporting the fan speed
+ *
  * This driver might not work on other laptops produced by MSI. Also, and until
  * future enhancements, no DMI data are used to identify your compatibility
  *
@@ -27,6 +29,7 @@
 
 #include <acpi/battery.h>
 #include <linux/acpi.h>
+#include <linux/hwmon.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -39,6 +42,7 @@
 #include <linux/version.h>
 #include <linux/rtc.h>
 #include <linux/string_choices.h>
+#include <linux/wmi.h>
 
 static DEFINE_MUTEX(ec_set_by_mask_mutex);
 static DEFINE_MUTEX(ec_unset_by_mask_mutex);
@@ -784,6 +788,7 @@ static const char *ALLOWED_FW_G1_10[] __initconst = {
 	"16P5EMS1.1", // GE63 Raider 8RE
 	"1782EMS1.1", // GT72 6QE Dominator Pro
 	"1799EMS1.1", // GP72 7REX Leopard Pro
+	"16J9EMS1.1", // GV62 7RD, GP62 7RD Leopard, GL62M 7REX, GP62M 7RDX Leopard
 	NULL
 };
 
@@ -1793,6 +1798,21 @@ static int ec_get_firmware_version(u8 buf[MSI_EC_FW_VERSION_LENGTH + 1])
 	return MSI_EC_FW_VERSION_LENGTH + 1;
 }
 
+// returns the measured fan speed in RPM, 0 if the fan is stopped
+static int ec_get_fan_rpm(int address)
+{
+	u8 rdata[2];
+	int result;
+
+	result = ec_read_seq(address, rdata, 2);
+	if (result < 0)
+		return result;
+
+	int value = (rdata[0] << 8) | rdata[1];
+
+	return value != 0 ? 480000 / value : 0;
+}
+
 static inline const char *str_left_right(bool v)
 {
 	return v ? "left" : "right";
@@ -2393,15 +2413,10 @@ static ssize_t cpu_realtime_fan_speed_show(struct device *device,
 					   struct device_attribute *attr,
 					   char *buf)
 {
-	u8 rdata[2];
-	int result;
+	int rpm = ec_get_fan_rpm(conf.cpu.rt_fan_speed_address);
 
-	result = ec_read_seq(conf.cpu.rt_fan_speed_address, rdata, 2);
-	if (result < 0)
-		return result;
-
-	int value = (rdata[0] << 8) | rdata[1];
-	int rpm = value != 0 ? 480000 / value : 0;
+	if (rpm < 0)
+		return rpm;
 
 	return sysfs_emit(buf, "%i\n", rpm);
 }
@@ -2450,15 +2465,10 @@ static ssize_t gpu_realtime_fan_speed_show(struct device *device,
 					   struct device_attribute *attr,
 					   char *buf)
 {
-	u8 rdata[2];
-	int result;
+	int rpm = ec_get_fan_rpm(conf.gpu.rt_fan_speed_address);
 
-	result = ec_read_seq(conf.gpu.rt_fan_speed_address, rdata, 2);
-	if (result < 0)
-		return result;
-
-	int value = (rdata[0] << 8) | rdata[1];
-	int rpm = value != 0 ? 480000 / value : 0;
+	if (rpm < 0)
+		return rpm;
 
 	return sysfs_emit(buf, "%i\n", rpm);
 }
@@ -2483,6 +2493,66 @@ static struct attribute *msi_gpu_attrs[] = {
 	&dev_attr_gpu_realtime_temperature.attr,
 	&dev_attr_gpu_realtime_fan_speed.attr,
 	NULL
+};
+
+// ============================================================ //
+// Hwmon (fan speed)
+// ============================================================ //
+
+// WMI2 devices: msi-wmi-platform binds to this GUID and reports fan speed
+#define MSI_WMI_PLATFORM_GUID "ABBC0F6E-8EA1-11D1-00A0-C90629100000"
+
+static const char * const msi_hwmon_fan_labels[] = { "cpu_fan", "gpu_fan" };
+
+static int msi_hwmon_fan_address(int channel)
+{
+	return channel == 0 ? conf.cpu.rt_fan_speed_address :
+			      conf.gpu.rt_fan_speed_address;
+}
+
+static umode_t msi_hwmon_is_visible(const void *data,
+				    enum hwmon_sensor_types type,
+				    u32 attr, int channel)
+{
+	return msi_hwmon_fan_address(channel) == MSI_EC_ADDR_UNSUPP ? 0 : 0444;
+}
+
+static int msi_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
+			  u32 attr, int channel, long *val)
+{
+	int rpm = ec_get_fan_rpm(msi_hwmon_fan_address(channel));
+
+	if (rpm < 0)
+		return rpm;
+
+	*val = rpm;
+	return 0;
+}
+
+static int msi_hwmon_read_string(struct device *dev,
+				 enum hwmon_sensor_types type,
+				 u32 attr, int channel, const char **str)
+{
+	*str = msi_hwmon_fan_labels[channel];
+	return 0;
+}
+
+static const struct hwmon_ops msi_hwmon_ops = {
+	.is_visible = msi_hwmon_is_visible,
+	.read = msi_hwmon_read,
+	.read_string = msi_hwmon_read_string,
+};
+
+static const struct hwmon_channel_info * const msi_hwmon_info[] = {
+	HWMON_CHANNEL_INFO(fan,
+			   HWMON_F_INPUT | HWMON_F_LABEL,
+			   HWMON_F_INPUT | HWMON_F_LABEL),
+	NULL
+};
+
+static const struct hwmon_chip_info msi_hwmon_chip_info = {
+	.ops = &msi_hwmon_ops,
+	.info = msi_hwmon_info,
 };
 
 // ============================================================ //
@@ -2913,6 +2983,18 @@ static int __init msi_ec_init(void)
 	if (conf.kbd_bl.bl_state_address != MSI_EC_ADDR_UNSUPP)
 		led_classdev_register(&msi_platform_device->dev,
 				      &msiacpi_led_kbdlight);
+
+	// register hwmon, released together with the platform device
+	if (!wmi_has_guid(MSI_WMI_PLATFORM_GUID)) {
+		struct device *dev = &msi_platform_device->dev;
+		struct device *hwmon_dev;
+
+		hwmon_dev = devm_hwmon_device_register_with_info(dev, "msi_ec", NULL,
+								 &msi_hwmon_chip_info,
+								 NULL);
+		if (IS_ERR(hwmon_dev))
+			pr_warn("Failed to register hwmon: %ld\n", PTR_ERR(hwmon_dev));
+	}
 
 	return 0;
 }
