@@ -251,6 +251,18 @@ This driver exports a few files in its own platform device, msi-ec, and is avail
   - Access: Read
   - Valid values: 0 - 8000 (RPM)
 
+On WMI1 devices the driver also registers a hwmon device named `msi_ec`, so fan speed is available to `sensors` and other monitoring tools. WMI2 devices report it through the in-kernel `msi-wmi-platform` driver instead.
+
+- `/sys/class/hwmon/hwmon<N>/fan1_input`
+  - Description: This entry reports the current cpu fan speed.
+  - Access: Read
+  - Valid values: RPM, 0 when the fan is stopped
+
+- `/sys/class/hwmon/hwmon<N>/fan2_input`
+  - Description: This entry reports the current gpu fan speed.
+  - Access: Read
+  - Valid values: RPM, 0 when the fan is stopped
+
 In addition to these platform device attributes the driver registers itself in the Linux power_supply subsystem (Documentation/ABI/testing/sysfs-class-power) and is available to userspace under:
 
 - `/sys/class/power_supply/<supply_name>/charge_control_start_threshold`
