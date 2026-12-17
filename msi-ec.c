@@ -784,6 +784,7 @@ static const char *ALLOWED_FW_G1_10[] __initconst = {
 	"16P5EMS1.1", // GE63 Raider 8RE
 	"1782EMS1.1", // GT72 6QE Dominator Pro
 	"1799EMS1.1", // GP72 7REX Leopard Pro
+	"16J9EMS1.1", // GV62 7RD, GP62 7RD Leopard, GL62M 7REX, GP62M 7RDX Leopard
 	NULL
 };
 
