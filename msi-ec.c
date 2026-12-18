@@ -1543,6 +1543,7 @@ static const char *ALLOWED_FW_G2_10[] __initconst = {
 	"15FKIMS1.1", // Stealth A16 AI+ A3XVFG / A3XVGG
 	"15FLIMS1.1", // Stealth A16 AI+ A3XWHG
 	"15FMIBA1.1", // Stealth A16 Mercedes AMG AI+ A3XWGG
+  "2631EMS1.1", // Stealth 16 AI+ B3WH
 	"15G2EWS1.1", // CreatorPro Z16HXStudio B13VJTO / B13VKTO
 	"15K2EMS1.1", // Cyborg 15 AI A1VFK
 	"15M1IMS1.1", // Vector GP68 HX 12V / 13V
