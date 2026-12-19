@@ -27,6 +27,7 @@
 
 #include <acpi/battery.h>
 #include <linux/acpi.h>
+#include <linux/hwmon.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -2775,6 +2776,77 @@ static const struct attribute_group *msi_platform_groups[] = {
 	NULL
 };
 
+// ============================================================ //
+// hwmon
+// ============================================================ //
+
+/*
+ * pwm1_enable follows the hwmon ABI for fans the EC drives itself:
+ * 0 runs the fans at full speed (Cooler Boost), 2 hands them back to the
+ * EC's automatic control. The EC takes no direct duty cycle, so there is
+ * no pwm1 and no manual mode (1).
+ */
+static umode_t msi_hwmon_is_visible(const void *data,
+				    enum hwmon_sensor_types type,
+				    u32 attr, int channel)
+{
+	if (type == hwmon_pwm && attr == hwmon_pwm_enable)
+		return 0644;
+
+	return 0;
+}
+
+static int msi_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
+			  u32 attr, int channel, long *val)
+{
+	int result;
+	bool value;
+
+	if (type != hwmon_pwm || attr != hwmon_pwm_enable)
+		return -EOPNOTSUPP;
+
+	result = ec_check_bit(conf.cooler_boost.address, conf.cooler_boost.bit, &value);
+	if (result < 0)
+		return result;
+
+	*val = value ? 0 : 2;
+	return 0;
+}
+
+static int msi_hwmon_write(struct device *dev, enum hwmon_sensor_types type,
+			   u32 attr, int channel, long val)
+{
+	int result;
+
+	if (type != hwmon_pwm || attr != hwmon_pwm_enable)
+		return -EOPNOTSUPP;
+
+	if (val != 0 && val != 2)
+		return -EINVAL;
+
+	result = ec_set_bit(conf.cooler_boost.address, conf.cooler_boost.bit, val == 0);
+	if (result < 0)
+		return result;
+
+	return 0;
+}
+
+static const struct hwmon_ops msi_hwmon_ops = {
+	.is_visible = msi_hwmon_is_visible,
+	.read = msi_hwmon_read,
+	.write = msi_hwmon_write,
+};
+
+static const struct hwmon_channel_info *const msi_hwmon_info[] = {
+	HWMON_CHANNEL_INFO(pwm, HWMON_PWM_ENABLE),
+	NULL
+};
+
+static const struct hwmon_chip_info msi_hwmon_chip_info = {
+	.ops = &msi_hwmon_ops,
+	.info = msi_hwmon_info,
+};
+
 static int __init msi_platform_probe(struct platform_device *pdev)
 {
 	if (debug) {
@@ -2782,6 +2854,17 @@ static int __init msi_platform_probe(struct platform_device *pdev)
 						&msi_debug_group);
 		if (result < 0)
 			return result;
+	}
+
+	if (conf_loaded && conf.cooler_boost.address != MSI_EC_ADDR_UNSUPP) {
+		struct device *hwmon;
+
+		hwmon = devm_hwmon_device_register_with_info(&pdev->dev, "msi_ec",
+							     NULL,
+							     &msi_hwmon_chip_info,
+							     NULL);
+		if (IS_ERR(hwmon))
+			return PTR_ERR(hwmon);
 	}
 
 	return 0;
