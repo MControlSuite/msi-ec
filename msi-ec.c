@@ -39,6 +39,7 @@
 #include <linux/version.h>
 #include <linux/rtc.h>
 #include <linux/string_choices.h>
+#include <linux/dmi.h>
 
 static DEFINE_MUTEX(ec_set_by_mask_mutex);
 static DEFINE_MUTEX(ec_unset_by_mask_mutex);
@@ -2939,6 +2940,27 @@ static void __exit msi_ec_exit(void)
 
 	pr_info("module_exit\n");
 }
+
+/*
+ * Autoload on MSI machines, as the in-tree msi-ec does. Without a device
+ * table, installing this module in place of the in-tree one (which depmod
+ * prefers by search order) drops the in-tree DMI aliases, and nothing loads
+ * msi-ec at boot any more.
+ */
+static const struct dmi_system_id msi_dmi_table[] __maybe_unused = {
+	{
+		.matches = {
+			DMI_MATCH(DMI_SYS_VENDOR, "MICRO-STAR INT"),
+		},
+	},
+	{
+		.matches = {
+			DMI_MATCH(DMI_SYS_VENDOR, "Micro-Star International"),
+		},
+	},
+	{}
+};
+MODULE_DEVICE_TABLE(dmi, msi_dmi_table);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Jose Angel Pastrana <japp0005@red.ujaen.es>");
