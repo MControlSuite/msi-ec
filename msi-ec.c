@@ -1237,6 +1237,7 @@ static const char *ALLOWED_FW_G2_3[] __initconst = {
 	"13P3EMS1.1", // Summit E13 Flip A12MT
 	"13P3EMS1.5", // Summit E13 Flip Evo A13MT
 	"13P5EMS1.1", // Summit 13 AI+ Evo A2VM
+	"13Q1EMS1.3", // Prestige 13Evo A13M
 	"13Q2EMS1.1", // Prestige 13 AI Evo A1MG
 	"13Q3EMS1.1", // Prestige 13 AI+ Evo A2VMG
 	"14F1EMS1.1", // Summit E14 Evo A12M / E14 Flip Evo A12MT
