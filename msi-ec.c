@@ -1557,6 +1557,7 @@ static const char *ALLOWED_FW_G2_10[] __initconst = {
 	"17L5EMS2.1", // Katana 17 B12UCXK / B12VEK
 	"17L7EMS1.1", // Katana 17 HX B14WGK
 	"17N1EMS1.1", // Creator Z17 A12UGST
+	"17N2EMS1.2", // Creator Z17 HX Studio A14VGT
 	"17P1EMS1.1", // Stealth GS77 12U(E/GS)
 	"17P2EMS1.1", // Stealth 17 Studio A13VI
 	"17Q1IMS1.1", // Titan GT77 12UHS
